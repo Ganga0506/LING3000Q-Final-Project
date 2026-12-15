@@ -188,9 +188,3 @@ All attention and similarity values are rounded to 4 decimal places. Sentences a
 - **64-token limit:** Input sentences are capped at 64 WordPiece tokens to keep JSON payloads (`12 × 12 × seq_len × seq_len`) and browser grid rendering fast.
 - **Positional diff restriction:** In Compare mode, `Difference (B − A)` is only defined when Sentence A and Sentence B have the exact same WordPiece token count, and cells only align position-by-position.
 - **Anisotropy & observational nature:** BERT's raw cosine similarities are high overall across layers, and attention weights are observational signals—not causal explanations of model predictions.
-
----
-
-## What I Did vs. What the AI Did
-
-[TO BE COMPLETED BY AUTHOR]
