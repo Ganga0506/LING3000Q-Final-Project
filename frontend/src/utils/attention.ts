@@ -12,15 +12,27 @@ const VIRIDIS_STOPS: [number, number, number][] = [
   [253, 231, 37],  // #fde725 (1.00)
 ];
 
-export function attentionToColor(weight: number): string {
-  const clamped = Math.max(0, Math.min(1, weight));
-  const scaled = clamped * (VIRIDIS_STOPS.length - 1);
+// Colorblind-safe Blue - White - Orange diverging palette centered at 0.
+const DIVERGING_STOPS: [number, number, number][] = [
+  [33, 102, 172],  // #2166ac (negative: A > B)
+  [103, 169, 207], // #67a9cf
+  [247, 247, 247], // #f7f7f7 (0: no change)
+  [241, 163, 64],  // #f1a340
+  [179, 88, 6],    // #b35806 (positive: B > A)
+];
+
+function interpolatePalette(
+  stops: [number, number, number][],
+  t: number,
+): string {
+  const clamped = Math.max(0, Math.min(1, t));
+  const scaled = clamped * (stops.length - 1);
   const lowIndex = Math.floor(scaled);
-  const highIndex = Math.min(VIRIDIS_STOPS.length - 1, lowIndex + 1);
+  const highIndex = Math.min(stops.length - 1, lowIndex + 1);
   const frac = scaled - lowIndex;
 
-  const [r1, g1, b1] = VIRIDIS_STOPS[lowIndex];
-  const [r2, g2, b2] = VIRIDIS_STOPS[highIndex];
+  const [r1, g1, b1] = stops[lowIndex];
+  const [r2, g2, b2] = stops[highIndex];
 
   const r = Math.round(r1 + (r2 - r1) * frac);
   const g = Math.round(g1 + (g2 - g1) * frac);
@@ -28,7 +40,23 @@ export function attentionToColor(weight: number): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
+export function attentionToColor(weight: number): string {
+  return interpolatePalette(VIRIDIS_STOPS, weight);
+}
+
+export function diffToColor(diff: number, maxAbs = 0.5): string {
+  if (maxAbs <= 0) {
+    return "rgb(247, 247, 247)";
+  }
+  const normalized = (diff / maxAbs + 1) / 2;
+  return interpolatePalette(DIVERGING_STOPS, normalized);
+}
+
 export const VIRIDIS_GRADIENT_CSS = `linear-gradient(to right, ${VIRIDIS_STOPS.map(
+  ([r, g, b]) => `rgb(${r}, ${g}, ${b})`,
+).join(", ")})`;
+
+export const DIVERGING_GRADIENT_CSS = `linear-gradient(to right, ${DIVERGING_STOPS.map(
   ([r, g, b]) => `rgb(${r}, ${g}, ${b})`,
 ).join(", ")})`;
 
@@ -106,4 +134,67 @@ export function filterAndRenormalizeMatrix(
     matrix: filteredMatrix,
     tokens: keptTokens,
   };
+}
+
+export function computeDifferenceMatrix(
+  matrixA: number[][],
+  matrixB: number[][],
+): number[][] | null {
+  if (matrixA.length !== matrixB.length) {
+    return null;
+  }
+
+  const diffMatrix: number[][] = [];
+  for (let r = 0; r < matrixA.length; r++) {
+    const rowA = matrixA[r];
+    const rowB = matrixB[r];
+    if (!rowA || !rowB || rowA.length !== rowB.length) {
+      return null;
+    }
+    diffMatrix.push(
+      rowB.map((valB, c) => {
+        const diff = valB - rowA[c];
+        return Math.abs(diff) < 1e-12 ? 0 : diff;
+      }),
+    );
+  }
+  return diffMatrix;
+}
+
+export function computeMaxAbsDiff(diffMatrix: number[][]): number {
+  let maxAbs = 0;
+  for (const row of diffMatrix) {
+    for (const val of row) {
+      const abs = Math.abs(val);
+      if (abs > maxAbs) {
+        maxAbs = abs;
+      }
+    }
+  }
+  return maxAbs;
+}
+
+export function buildComparisonTokens(
+  tokensA: TokenDetail[],
+  tokensB: TokenDetail[],
+): TokenDetail[] {
+  const count = Math.min(tokensA.length, tokensB.length);
+  const combined: TokenDetail[] = [];
+
+  for (let i = 0; i < count; i++) {
+    const a = tokensA[i];
+    const b = tokensB[i];
+    const same = a.token === b.token;
+    combined.push({
+      ...a,
+      token: same ? a.token : `${a.token} → ${b.token}`,
+      display_token: same
+        ? a.display_token
+        : `${a.display_token} / ${b.display_token}`,
+      is_special: a.is_special && b.is_special,
+      is_subword: a.is_subword || b.is_subword,
+    });
+  }
+
+  return combined;
 }

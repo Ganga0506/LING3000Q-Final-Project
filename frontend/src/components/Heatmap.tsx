@@ -1,12 +1,15 @@
 import { useState, type CSSProperties } from "react";
 import type { TokenDetail } from "../api";
-import { attentionToColor } from "../utils/attention";
+import { attentionToColor, diffToColor } from "../utils/attention";
 
 interface HeatmapProps {
   matrix: number[][];
   tokens: TokenDetail[];
   selectedRow: number | null;
   onSelectRow: (rowIndex: number | null) => void;
+  mode?: "attention" | "difference";
+  maxAbsDiff?: number;
+  maxCellSize?: number;
 }
 
 interface HoveredCell {
@@ -23,8 +26,9 @@ function getTokenLabelClass(token: TokenDetail): string {
   return "token-word";
 }
 
-function formatAxisLabel(token: TokenDetail): string {
-  return token.display_token;
+function formatSigned(value: number): string {
+  if (Math.abs(value) < 1e-12) return "0.0000";
+  return `${value > 0 ? "+" : ""}${value.toFixed(4)}`;
 }
 
 export function Heatmap({
@@ -32,6 +36,9 @@ export function Heatmap({
   tokens,
   selectedRow,
   onSelectRow,
+  mode = "attention",
+  maxAbsDiff = 0.5,
+  maxCellSize = 40,
 }: HeatmapProps) {
   const [hovered, setHovered] = useState<HoveredCell | null>(null);
 
@@ -44,7 +51,10 @@ export function Heatmap({
   }
 
   // Size cells sensibly for typical 12-30 token sentences while keeping long ones scrollable.
-  const cellSize = Math.max(22, Math.min(40, Math.floor(620 / tokens.length)));
+  const cellSize = Math.max(
+    20,
+    Math.min(maxCellSize, Math.floor(620 / tokens.length)),
+  );
   const gridStyle = {
     "--cell-size": `${cellSize}px`,
   } as CSSProperties;
@@ -61,7 +71,11 @@ export function Heatmap({
             token: tokens[colIdx],
             weight,
           }))
-          .sort((a, b) => b.weight - a.weight)
+          .sort((a, b) =>
+            mode === "difference"
+              ? Math.abs(b.weight) - Math.abs(a.weight)
+              : b.weight - a.weight,
+          )
           .slice(0, 5)
       : [];
 
@@ -71,14 +85,16 @@ export function Heatmap({
         <div
           className="heatmap-grid"
           role="grid"
-          aria-label="Attention weights matrix"
+          aria-label={
+            mode === "difference"
+              ? "Attention difference matrix"
+              : "Attention weights matrix"
+          }
         >
-          {/* Top-left corner axis label */}
           <div className="corner-label" aria-hidden="true">
             Query \ Key
           </div>
 
-          {/* Column headers (Key tokens) */}
           <div className="col-headers">
             {tokens.map((token, colIdx) => (
               <div
@@ -86,14 +102,13 @@ export function Heatmap({
                 className={`col-header ${getTokenLabelClass(token)} ${
                   hovered?.col === colIdx ? "is-hovered" : ""
                 }`}
-                title={`${token.token} (index ${token.index})`}
+                title={`${token.token} (pos ${colIdx})`}
               >
-                <span>{formatAxisLabel(token)}</span>
+                <span>{token.display_token}</span>
               </div>
             ))}
           </div>
 
-          {/* Matrix rows: Row token button + attention cells */}
           {matrix.map((rowValues, rowIdx) => {
             const queryToken = tokens[rowIdx];
             const isSelected = selectedRow === rowIdx;
@@ -115,42 +130,49 @@ export function Heatmap({
                   onClick={() => onSelectRow(isSelected ? null : rowIdx)}
                   title={`Click to ${isSelected ? "clear" : "highlight"} row for "${queryToken.token}"`}
                 >
-                  {formatAxisLabel(queryToken)}
+                  {queryToken.display_token}
                 </button>
 
                 <div className="row-cells">
-                  {rowValues.map((weight, colIdx) => (
-                    <div
-                      key={`cell-${rowIdx}-${colIdx}`}
-                      role="gridcell"
-                      className={`heatmap-cell ${
-                        hovered?.row === rowIdx && hovered?.col === colIdx
-                          ? "cell-active"
-                          : ""
-                      }`}
-                      style={{ backgroundColor: attentionToColor(weight) }}
-                      onMouseEnter={(e) =>
-                        setHovered({
-                          row: rowIdx,
-                          col: colIdx,
-                          weight,
-                          x: e.clientX,
-                          y: e.clientY,
-                        })
-                      }
-                      onMouseMove={(e) =>
-                        setHovered({
-                          row: rowIdx,
-                          col: colIdx,
-                          weight,
-                          x: e.clientX,
-                          y: e.clientY,
-                        })
-                      }
-                      onMouseLeave={() => setHovered(null)}
-                      onClick={() => onSelectRow(isSelected ? null : rowIdx)}
-                    />
-                  ))}
+                  {rowValues.map((weight, colIdx) => {
+                    const bgColor =
+                      mode === "difference"
+                        ? diffToColor(weight, maxAbsDiff)
+                        : attentionToColor(weight);
+
+                    return (
+                      <div
+                        key={`cell-${rowIdx}-${colIdx}`}
+                        role="gridcell"
+                        className={`heatmap-cell ${
+                          hovered?.row === rowIdx && hovered?.col === colIdx
+                            ? "cell-active"
+                            : ""
+                        }`}
+                        style={{ backgroundColor: bgColor }}
+                        onMouseEnter={(e) =>
+                          setHovered({
+                            row: rowIdx,
+                            col: colIdx,
+                            weight,
+                            x: e.clientX,
+                            y: e.clientY,
+                          })
+                        }
+                        onMouseMove={(e) =>
+                          setHovered({
+                            row: rowIdx,
+                            col: colIdx,
+                            weight,
+                            x: e.clientX,
+                            y: e.clientY,
+                          })
+                        }
+                        onMouseLeave={() => setHovered(null)}
+                        onClick={() => onSelectRow(isSelected ? null : rowIdx)}
+                      />
+                    );
+                  })}
                 </div>
               </div>
             );
@@ -162,13 +184,19 @@ export function Heatmap({
         <div className="row-summary" aria-live="polite">
           <div>
             <strong>Selected query token:</strong>{" "}
-            <code>{selectedToken.token}</code> (top attended keys):
+            <code>{selectedToken.token}</code> (
+            {mode === "difference" ? "largest shifts B − A" : "top attended keys"}
+            ):
           </div>
           <div className="top-targets">
             {topTargets.map((item, idx) => (
               <span key={`${item.token.index}-${idx}`} className="target-pill">
                 <code>{item.token.token}</code>{" "}
-                <span>{(item.weight * 100).toFixed(1)}%</span>
+                <span>
+                  {mode === "difference"
+                    ? formatSigned(item.weight)
+                    : `${(item.weight * 100).toFixed(1)}%`}
+                </span>
               </span>
             ))}
           </div>
@@ -203,8 +231,12 @@ export function Heatmap({
             )}
           </div>
           <div>
-            <strong>Weight:</strong> {hovered.weight.toFixed(4)} (
-            {(hovered.weight * 100).toFixed(2)}%)
+            <strong>
+              {mode === "difference" ? "Diff (B − A):" : "Weight:"}
+            </strong>{" "}
+            {mode === "difference"
+              ? formatSigned(hovered.weight)
+              : `${hovered.weight.toFixed(4)} (${(hovered.weight * 100).toFixed(2)}%)`}
           </div>
         </div>
       )}

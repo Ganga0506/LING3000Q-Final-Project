@@ -5,6 +5,7 @@ import {
   type AttentionSource,
   type HeadSelection,
 } from "./api";
+import { CompareView } from "./components/CompareView";
 import { Controls } from "./components/Controls";
 import { Heatmap } from "./components/Heatmap";
 import { Legend } from "./components/Legend";
@@ -16,8 +17,11 @@ import {
 import "./App.css";
 
 const DEFAULT_SENTENCE = "The dog chased the cat because it was excited.";
+type ViewMode = "single" | "compare";
 
 export function App() {
+  const [mode, setMode] = useState<ViewMode>("single");
+
   const [sentenceInput, setSentenceInput] = useState(DEFAULT_SENTENCE);
   const [analyzedSentence, setAnalyzedSentence] = useState(DEFAULT_SENTENCE);
   const [layer, setLayer] = useState<number>(5);
@@ -115,68 +119,114 @@ export function App() {
             implementation or Hugging Face&apos;s output.
           </p>
         </div>
-        {data && (
-          <div className="status-pill" title="Full 12x12 tensor is cached in memory">
-            Cached {data.num_layers}&times;{data.num_heads} tensor &bull;{" "}
-            {data.seq_len} tokens ({data.source})
+
+        <div className="header-actions">
+          <div className="mode-tabs" role="tablist" aria-label="View Mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "single"}
+              className={`mode-tab ${mode === "single" ? "active" : ""}`}
+              onClick={() => setMode("single")}
+            >
+              Single Sentence
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "compare"}
+              className={`mode-tab ${mode === "compare" ? "active" : ""}`}
+              onClick={() => setMode("compare")}
+            >
+              Compare
+            </button>
           </div>
-        )}
+          {mode === "single" && data && (
+            <div
+              className="status-pill"
+              title="Full 12x12 tensor is cached in memory"
+            >
+              Cached {data.num_layers}&times;{data.num_heads} tensor &bull;{" "}
+              {data.seq_len} tokens ({data.source})
+            </div>
+          )}
+        </div>
       </header>
 
       <main className="main-content">
-        <SentenceInput
-          sentence={sentenceInput}
-          onSentenceChange={setSentenceInput}
-          onAnalyze={handleAnalyze}
-          loading={loading}
-          error={error}
-        />
-
-        <Controls
-          layer={layer}
-          numLayers={data?.num_layers ?? 12}
-          onLayerChange={setLayer}
-          head={head}
-          numHeads={data?.num_heads ?? 12}
-          onHeadChange={setHead}
-          source={source}
-          onSourceChange={handleSourceChange}
-          hideSpecialTokens={hideSpecialTokens}
-          onHideSpecialTokensChange={handleToggleSpecialTokens}
-          disabled={loading}
-        />
-
-        <section className="panel heatmap-panel" aria-label="Attention Heatmap">
-          <div className="heatmap-panel-header">
-            <h2>
-              Layer {layer} &bull;{" "}
-              {head === "mean" ? "Mean of All Heads" : `Head ${head}`}
-            </h2>
-            {data && (
-              <span className="sentence-preview">
-                &ldquo;{data.sentence}&rdquo;
-              </span>
-            )}
-          </div>
-
-          <Legend />
-
-          {loading && !data ? (
-            <div className="loading-state">Loading BERT attention weights...</div>
-          ) : data ? (
-            <Heatmap
-              matrix={activeView.matrix}
-              tokens={activeView.tokens}
-              selectedRow={selectedRow}
-              onSelectRow={setSelectedRow}
+        {mode === "single" ? (
+          <>
+            <SentenceInput
+              sentence={sentenceInput}
+              onSentenceChange={setSentenceInput}
+              onAnalyze={handleAnalyze}
+              loading={loading}
+              error={error}
             />
-          ) : (
-            <div className="empty-state">
-              Enter a sentence above and click <strong>Analyze</strong> to view
-              attention weights.
-            </div>
-          )}
-        </section>
+
+            <Controls
+              layer={layer}
+              numLayers={data?.num_layers ?? 12}
+              onLayerChange={setLayer}
+              head={head}
+              numHeads={data?.num_heads ?? 12}
+              onHeadChange={setHead}
+              source={source}
+              onSourceChange={handleSourceChange}
+              hideSpecialTokens={hideSpecialTokens}
+              onHideSpecialTokensChange={handleToggleSpecialTokens}
+              disabled={loading}
+            />
+
+            <section
+              className="panel heatmap-panel"
+              aria-label="Attention Heatmap"
+            >
+              <div className="heatmap-panel-header">
+                <h2>
+                  Layer {layer} &bull;{" "}
+                  {head === "mean" ? "Mean of All Heads" : `Head ${head}`}
+                </h2>
+                {data && (
+                  <span className="sentence-preview">
+                    &ldquo;{data.sentence}&rdquo;
+                  </span>
+                )}
+              </div>
+
+              <Legend />
+
+              {loading && !data ? (
+                <div className="loading-state">
+                  Loading BERT attention weights...
+                </div>
+              ) : data ? (
+                <Heatmap
+                  matrix={activeView.matrix}
+                  tokens={activeView.tokens}
+                  selectedRow={selectedRow}
+                  onSelectRow={setSelectedRow}
+                />
+              ) : (
+                <div className="empty-state">
+                  Enter a sentence above and click <strong>Analyze</strong> to
+                  view attention weights.
+                </div>
+              )}
+            </section>
+          </>
+        ) : (
+          <CompareView
+            layer={layer}
+            onLayerChange={setLayer}
+            head={head}
+            onHeadChange={setHead}
+            source={source}
+            onSourceChange={setSource}
+            hideSpecialTokens={hideSpecialTokens}
+            onHideSpecialTokensChange={setHideSpecialTokens}
+          />
+        )}
       </main>
     </div>
   );
