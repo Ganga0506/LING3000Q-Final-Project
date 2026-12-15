@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { fetchContextualEmbeddings, type EmbeddingsResponse } from "../api";
 import { LayerSimilarityChart } from "./LayerSimilarityChart";
 import { PcaScatterPlot } from "./PcaScatterPlot";
@@ -39,15 +39,47 @@ const EMBEDDING_PRESETS: EmbeddingPreset[] = [
   },
 ];
 
-export function EmbeddingsView() {
-  const [targetWord, setTargetWord] = useState(EMBEDDING_PRESETS[0].targetWord);
-  const [sentences, setSentences] = useState<string[]>(
-    EMBEDDING_PRESETS[0].sentences,
-  );
+interface EmbeddingsViewProps {
+  initialTargetWord?: string;
+  initialSentences?: string[];
+  autoAnalyze?: boolean;
+}
+
+export function EmbeddingsView({
+  initialTargetWord,
+  initialSentences,
+  autoAnalyze = false,
+}: EmbeddingsViewProps) {
+  const startWord = initialTargetWord ?? EMBEDDING_PRESETS[0].targetWord;
+  const startSentences = initialSentences ?? EMBEDDING_PRESETS[0].sentences;
+
+  const [targetWord, setTargetWord] = useState(startWord);
+  const [sentences, setSentences] = useState<string[]>(startSentences);
   const [layer, setLayer] = useState<number>(12);
   const [data, setData] = useState<EmbeddingsResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!autoAnalyze) return;
+    let cancelled = false;
+    fetchContextualEmbeddings(startSentences, startWord, 12)
+      .then((res) => {
+        if (cancelled) return;
+        setData(res);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Failed to analyze contextual embeddings.",
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [autoAnalyze, startSentences, startWord]);
 
   const runAnalysis = useCallback(
     async (

@@ -17,7 +17,9 @@ from backend.embeddings import (
     NUM_HIDDEN_LAYERS,
     analyze_contextual_embeddings,
 )
+from backend.presets import CATEGORIES, PRESETS
 from backend.scratch_attention import compute_attention_tensors
+from backend.sweep import run_head_sweep
 
 MAX_TOKENS = 64
 NUM_LAYERS = 12
@@ -118,6 +120,34 @@ class EmbeddingsRequest(BaseModel):
         return value
 
 
+class SweepRequest(BaseModel):
+    """Request body for sweeping all 144 (layer, head) pairs for query -> targets."""
+
+    sentence: str
+    query_index: int
+    target_indices: list[int]
+    source: Literal["scratch", "huggingface"] = Field(default="scratch")
+
+    @field_validator("sentence")
+    @classmethod
+    def check_sweep_sentence(cls, value: str) -> str:
+        return _validate_non_empty_text(value)
+
+    @field_validator("query_index", mode="before")
+    @classmethod
+    def check_query_index(cls, value: Any) -> int:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("query_index must be an integer.")
+        return value
+
+    @field_validator("target_indices")
+    @classmethod
+    def check_target_indices(cls, values: list[int]) -> list[int]:
+        if not 1 <= len(values) <= 2:
+            raise ValueError("target_indices must contain 1 or 2 token indices.")
+        return values
+
+
 class AllAttentionRequest(BaseModel):
     """Request body for extracting the full (layers x heads x seq x seq) tensor."""
 
@@ -190,6 +220,34 @@ class EmbeddingsRequest(BaseModel):
                 f"layer must be between 0 and {NUM_HIDDEN_LAYERS - 1}."
             )
         return value
+
+
+class SweepRequest(BaseModel):
+    """Request body for sweeping all 144 (layer, head) pairs for query -> targets."""
+
+    sentence: str
+    query_index: int
+    target_indices: list[int]
+    source: Literal["scratch", "huggingface"] = Field(default="scratch")
+
+    @field_validator("sentence")
+    @classmethod
+    def check_sweep_sentence(cls, value: str) -> str:
+        return _validate_non_empty_text(value)
+
+    @field_validator("query_index", mode="before")
+    @classmethod
+    def check_query_index(cls, value: Any) -> int:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("query_index must be an integer.")
+        return value
+
+    @field_validator("target_indices")
+    @classmethod
+    def check_target_indices(cls, values: list[int]) -> list[int]:
+        if not 1 <= len(values) <= 2:
+            raise ValueError("target_indices must contain 1 or 2 token indices.")
+        return values
 
 
 def _round_nested(data: Any, decimals: int = DECIMALS) -> Any:
@@ -389,6 +447,33 @@ def compare_embeddings(body: EmbeddingsRequest, request: Request) -> dict[str, A
             model=model,
             occurrence=body.occurrence,
             occurrences=body.occurrences,
+            max_tokens=MAX_TOKENS,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/presets")
+def list_presets() -> dict[str, Any]:
+    """Return curated linguistic presets grouped by phenomenon category."""
+    return {
+        "categories": CATEGORIES,
+        "presets": PRESETS,
+    }
+
+
+@app.post("/api/sweep")
+def sweep_attention(body: SweepRequest, request: Request) -> dict[str, Any]:
+    """Sweep all 12x12=144 attention heads for query_index attending to target_indices."""
+    tokenizer, model = _get_model_bundle(request)
+    try:
+        return run_head_sweep(
+            sentence=body.sentence,
+            query_index=body.query_index,
+            target_indices=body.target_indices,
+            tokenizer=tokenizer,
+            model=model,
+            source=body.source,
             max_tokens=MAX_TOKENS,
         )
     except ValueError as exc:

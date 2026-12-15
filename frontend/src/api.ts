@@ -72,6 +72,64 @@ export interface EmbeddingsResponse {
   subword_note: string | null;
 }
 
+export interface PresetCategory {
+  id: string;
+  label: string;
+}
+
+export interface PresetItem {
+  id: string;
+  category: string;
+  title: string;
+  sentences: string[];
+  target_word: string | null;
+  what_to_look_for: string;
+  suggested_view: "single" | "compare" | "embeddings";
+}
+
+export interface PresetsResponse {
+  categories: PresetCategory[];
+  presets: PresetItem[];
+}
+
+export interface SweepHeadScore {
+  layer: number;
+  head: number;
+  attention: number;
+}
+
+export interface SweepTargetStats {
+  target_index: number;
+  token: string;
+  display_token: string;
+  mean: number;
+  std: number;
+  top_heads: SweepHeadScore[];
+  grid: number[][];
+}
+
+export interface SweepEntry {
+  layer: number;
+  head: number;
+  renormalized_row_sum: number;
+  target_attentions: number[];
+}
+
+export interface SweepResponse {
+  sentence: string;
+  source: AttentionSource;
+  tokens: string[];
+  token_details: TokenDetail[];
+  query_index: number;
+  query_token: string;
+  query_display_token: string;
+  target_indices: number[];
+  entries: SweepEntry[];
+  per_target: SweepTargetStats[];
+  difference_grid: number[][] | null;
+  max_abs_diff: number | null;
+}
+
 function formatApiError(status: number, body: unknown): string {
   if (body && typeof body === "object" && "detail" in body) {
     const detail = (body as { detail: unknown }).detail;
@@ -157,4 +215,66 @@ export async function fetchContextualEmbeddings(
   }
 
   return payload as EmbeddingsResponse;
+}
+
+export async function fetchPresets(): Promise<PresetsResponse> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}/api/presets`);
+  } catch {
+    throw new Error(
+      `Unable to reach the backend at ${API_BASE_URL}. Make sure FastAPI is running (uvicorn backend.main:app --reload).`,
+    );
+  }
+
+  let payload: unknown = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    throw new Error(formatApiError(response.status, payload));
+  }
+
+  return payload as PresetsResponse;
+}
+
+export async function fetchHeadSweep(
+  sentence: string,
+  queryIndex: number,
+  targetIndices: number[],
+  source: AttentionSource,
+): Promise<SweepResponse> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}/api/sweep`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sentence,
+        query_index: queryIndex,
+        target_indices: targetIndices,
+        source,
+      }),
+    });
+  } catch {
+    throw new Error(
+      `Unable to reach the backend at ${API_BASE_URL}. Make sure FastAPI is running (uvicorn backend.main:app --reload).`,
+    );
+  }
+
+  let payload: unknown = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    throw new Error(formatApiError(response.status, payload));
+  }
+
+  return payload as SweepResponse;
 }

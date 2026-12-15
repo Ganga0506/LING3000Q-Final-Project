@@ -1,4 +1,11 @@
-import { useCallback, useMemo, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import {
   fetchAllAttention,
   type AttentionAllResponse,
@@ -50,6 +57,9 @@ interface CompareViewProps {
   onSourceChange: (source: AttentionSource) => void;
   hideSpecialTokens: boolean;
   onHideSpecialTokensChange: (hide: boolean) => void;
+  initialSentenceA?: string;
+  initialSentenceB?: string;
+  autoAnalyze?: boolean;
 }
 
 export function CompareView({
@@ -61,14 +71,47 @@ export function CompareView({
   onSourceChange,
   hideSpecialTokens,
   onHideSpecialTokensChange,
+  initialSentenceA,
+  initialSentenceB,
+  autoAnalyze = false,
 }: CompareViewProps) {
-  const [sentenceA, setSentenceA] = useState(EXAMPLE_PAIRS[0].sentenceA);
-  const [sentenceB, setSentenceB] = useState(EXAMPLE_PAIRS[0].sentenceB);
+  const startA = initialSentenceA ?? EXAMPLE_PAIRS[0].sentenceA;
+  const startB = initialSentenceB ?? EXAMPLE_PAIRS[0].sentenceB;
+
+  const [sentenceA, setSentenceA] = useState(startA);
+  const [sentenceB, setSentenceB] = useState(startB);
   const [dataA, setDataA] = useState<AttentionAllResponse | null>(null);
   const [dataB, setDataB] = useState<AttentionAllResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [focusedRow, setFocusedRow] = useState<number | null>(null);
+  const initialSourceRef = useRef(source);
+
+  useEffect(() => {
+    if (!autoAnalyze) return;
+    let cancelled = false;
+    Promise.all([
+      fetchAllAttention(startA, initialSourceRef.current),
+      fetchAllAttention(startB, initialSourceRef.current),
+    ])
+      .then(([resA, resB]) => {
+        if (cancelled) return;
+        setDataA(resA);
+        setDataB(resB);
+        setFocusedRow(null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Failed to load comparison attention data.",
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [autoAnalyze, startA, startB]);
 
   const analyzePair = useCallback(
     async (textA: string, textB: string, targetSource: AttentionSource) => {

@@ -4,12 +4,16 @@ import {
   type AttentionAllResponse,
   type AttentionSource,
   type HeadSelection,
+  type PresetItem,
 } from "./api";
+import { CaveatBanner } from "./components/CaveatBanner";
 import { CompareView } from "./components/CompareView";
 import { Controls } from "./components/Controls";
 import { EmbeddingsView } from "./components/EmbeddingsView";
+import { HeadSweepPanel } from "./components/HeadSweepPanel";
 import { Heatmap } from "./components/Heatmap";
 import { Legend } from "./components/Legend";
+import { PhenomenaView } from "./components/PhenomenaView";
 import { SentenceInput } from "./components/SentenceInput";
 import {
   computeHeadMatrix,
@@ -18,7 +22,7 @@ import {
 import "./App.css";
 
 const DEFAULT_SENTENCE = "The dog chased the cat because it was excited.";
-type ViewMode = "single" | "compare" | "embeddings";
+type ViewMode = "single" | "compare" | "embeddings" | "phenomena";
 
 export function App() {
   const [mode, setMode] = useState<ViewMode>("single");
@@ -34,6 +38,18 @@ export function App() {
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedRow, setSelectedRow] = useState<number | null>(null);
+
+  const [activePreset, setActivePreset] = useState<PresetItem | null>(null);
+  const [comparePreset, setComparePreset] = useState<{
+    key: number;
+    sentenceA: string;
+    sentenceB: string;
+  } | null>(null);
+  const [embeddingsPreset, setEmbeddingsPreset] = useState<{
+    key: number;
+    targetWord: string;
+    sentences: string[];
+  } | null>(null);
 
   const runAnalysis = useCallback(
     async (targetSentence: string, targetSource: AttentionSource) => {
@@ -97,6 +113,30 @@ export function App() {
     setSelectedRow(null);
   }
 
+  function handleSelectPreset(preset: PresetItem) {
+    setActivePreset(preset);
+    if (preset.suggested_view === "single") {
+      const target = preset.sentences[0] ?? DEFAULT_SENTENCE;
+      setSentenceInput(target);
+      setMode("single");
+      void runAnalysis(target, source);
+    } else if (preset.suggested_view === "compare") {
+      setComparePreset((prev) => ({
+        key: (prev?.key ?? 0) + 1,
+        sentenceA: preset.sentences[0] ?? "",
+        sentenceB: preset.sentences[1] ?? preset.sentences[0] ?? "",
+      }));
+      setMode("compare");
+    } else {
+      setEmbeddingsPreset((prev) => ({
+        key: (prev?.key ?? 0) + 1,
+        targetWord: preset.target_word ?? "",
+        sentences: preset.sentences,
+      }));
+      setMode("embeddings");
+    }
+  }
+
   const activeView = useMemo(() => {
     if (!data) {
       return { matrix: [], tokens: [] };
@@ -150,6 +190,15 @@ export function App() {
             >
               Embeddings
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "phenomena"}
+              className={`mode-tab ${mode === "phenomena" ? "active" : ""}`}
+              onClick={() => setMode("phenomena")}
+            >
+              Phenomena
+            </button>
           </div>
           {mode === "single" && data && (
             <div
@@ -164,6 +213,37 @@ export function App() {
       </header>
 
       <main className="main-content">
+        <CaveatBanner />
+
+        {activePreset && mode === activePreset.suggested_view && (
+          <div className="preset-active-banner" role="region" aria-label="Active Preset Guide">
+            <div>
+              <strong>{activePreset.title}</strong>
+              <p className="preset-active-text">
+                <strong>What to look for:</strong>{" "}
+                {activePreset.what_to_look_for}
+              </p>
+            </div>
+            <div className="preset-active-actions">
+              <button
+                type="button"
+                className="example-btn"
+                onClick={() => setMode("phenomena")}
+              >
+                All presets
+              </button>
+              <button
+                type="button"
+                className="remove-btn"
+                onClick={() => setActivePreset(null)}
+                aria-label="Dismiss preset guide"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
         {mode === "single" ? (
           <>
             <SentenceInput
@@ -224,9 +304,25 @@ export function App() {
                 </div>
               )}
             </section>
+
+            {data && (
+              <HeadSweepPanel
+                key={data.sentence}
+                sentence={data.sentence}
+                tokenDetails={data.token_details}
+                source={source}
+                activeLayer={layer}
+                activeHead={head}
+                onSelectLayerHead={(nextLayer, nextHead) => {
+                  setLayer(nextLayer);
+                  setHead(nextHead);
+                }}
+              />
+            )}
           </>
         ) : mode === "compare" ? (
           <CompareView
+            key={comparePreset ? `compare-${comparePreset.key}` : "compare-default"}
             layer={layer}
             onLayerChange={setLayer}
             head={head}
@@ -235,9 +331,19 @@ export function App() {
             onSourceChange={setSource}
             hideSpecialTokens={hideSpecialTokens}
             onHideSpecialTokensChange={setHideSpecialTokens}
+            initialSentenceA={comparePreset?.sentenceA}
+            initialSentenceB={comparePreset?.sentenceB}
+            autoAnalyze={comparePreset !== null}
+          />
+        ) : mode === "embeddings" ? (
+          <EmbeddingsView
+            key={embeddingsPreset ? `emb-${embeddingsPreset.key}` : "emb-default"}
+            initialTargetWord={embeddingsPreset?.targetWord}
+            initialSentences={embeddingsPreset?.sentences}
+            autoAnalyze={embeddingsPreset !== null}
           />
         ) : (
-          <EmbeddingsView />
+          <PhenomenaView onSelectPreset={handleSelectPreset} />
         )}
       </main>
     </div>
