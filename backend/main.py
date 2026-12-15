@@ -11,6 +11,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 
 from backend.attention import MODEL_NAME, load_bert
+from backend.embeddings import (
+    MAX_SENTENCES,
+    MIN_SENTENCES,
+    NUM_HIDDEN_LAYERS,
+    analyze_contextual_embeddings,
+)
 from backend.scratch_attention import compute_attention_tensors
 
 MAX_TOKENS = 64
@@ -75,6 +81,43 @@ class AttentionRequest(BaseModel):
         return _validate_head_value(value)
 
 
+class EmbeddingsRequest(BaseModel):
+    """Request body for comparing contextual embeddings of a target word."""
+
+    sentences: list[str]
+    target_word: str
+    layer: int = Field(default=12, ge=0, le=NUM_HIDDEN_LAYERS - 1)
+    occurrence: int | None = None
+    occurrences: list[int | None] | None = None
+
+    @field_validator("sentences")
+    @classmethod
+    def check_sentences_list(cls, values: list[str]) -> list[str]:
+        if not MIN_SENTENCES <= len(values) <= MAX_SENTENCES:
+            raise ValueError(
+                f"Provide between {MIN_SENTENCES} and {MAX_SENTENCES} sentences."
+            )
+        return [_validate_non_empty_text(item) for item in values]
+
+    @field_validator("target_word")
+    @classmethod
+    def check_target_word(cls, value: str) -> str:
+        return _validate_non_empty_text(value)
+
+    @field_validator("layer", mode="before")
+    @classmethod
+    def check_hidden_layer(cls, value: Any) -> int:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(
+                f"layer must be an integer between 0 and {NUM_HIDDEN_LAYERS - 1}."
+            )
+        if not 0 <= value < NUM_HIDDEN_LAYERS:
+            raise ValueError(
+                f"layer must be between 0 and {NUM_HIDDEN_LAYERS - 1}."
+            )
+        return value
+
+
 class AllAttentionRequest(BaseModel):
     """Request body for extracting the full (layers x heads x seq x seq) tensor."""
 
@@ -110,6 +153,43 @@ class CompareRequest(BaseModel):
     @classmethod
     def check_head(cls, value: Any) -> int | Literal["mean"]:
         return _validate_head_value(value)
+
+
+class EmbeddingsRequest(BaseModel):
+    """Request body for comparing contextual embeddings of a target word."""
+
+    sentences: list[str]
+    target_word: str
+    layer: int = Field(default=12, ge=0, le=NUM_HIDDEN_LAYERS - 1)
+    occurrence: int | None = None
+    occurrences: list[int | None] | None = None
+
+    @field_validator("sentences")
+    @classmethod
+    def check_sentences_list(cls, values: list[str]) -> list[str]:
+        if not MIN_SENTENCES <= len(values) <= MAX_SENTENCES:
+            raise ValueError(
+                f"Provide between {MIN_SENTENCES} and {MAX_SENTENCES} sentences."
+            )
+        return [_validate_non_empty_text(item) for item in values]
+
+    @field_validator("target_word")
+    @classmethod
+    def check_target_word(cls, value: str) -> str:
+        return _validate_non_empty_text(value)
+
+    @field_validator("layer", mode="before")
+    @classmethod
+    def check_hidden_layer(cls, value: Any) -> int:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(
+                f"layer must be an integer between 0 and {NUM_HIDDEN_LAYERS - 1}."
+            )
+        if not 0 <= value < NUM_HIDDEN_LAYERS:
+            raise ValueError(
+                f"layer must be between 0 and {NUM_HIDDEN_LAYERS - 1}."
+            )
+        return value
 
 
 def _round_nested(data: Any, decimals: int = DECIMALS) -> Any:
@@ -294,3 +374,22 @@ def compare_attention(body: CompareRequest, request: Request) -> dict[str, Any]:
         "token_counts_differ": token_counts_differ,
         "difference": difference,
     }
+
+
+@app.post("/api/embeddings")
+def compare_embeddings(body: EmbeddingsRequest, request: Request) -> dict[str, Any]:
+    """Compare a target word's contextual embeddings across sentences and layers 0-12."""
+    tokenizer, model = _get_model_bundle(request)
+    try:
+        return analyze_contextual_embeddings(
+            sentences=body.sentences,
+            target_word=body.target_word,
+            layer=body.layer,
+            tokenizer=tokenizer,
+            model=model,
+            occurrence=body.occurrence,
+            occurrences=body.occurrences,
+            max_tokens=MAX_TOKENS,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

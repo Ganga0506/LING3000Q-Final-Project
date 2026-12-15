@@ -30,6 +30,48 @@ export interface AttentionAllResponse {
   attentions: number[][][][];
 }
 
+export interface EmbeddingSentenceMatch {
+  index: number;
+  sentence: string;
+  tokens: string[];
+  token_positions: number[];
+  matched_tokens: string[];
+  averaged_subwords: boolean;
+  occurrence_index: number;
+  total_occurrences: number;
+}
+
+export interface EmbeddingPairCurve {
+  i: number;
+  j: number;
+  label: string;
+  similarities: number[];
+}
+
+export interface PcaPoint {
+  index: number;
+  x: number;
+  y: number;
+}
+
+export interface PcaProjection {
+  points: PcaPoint[];
+  explained_variance_ratio: [number, number];
+}
+
+export interface EmbeddingsResponse {
+  target_word: string;
+  layer: number;
+  num_layers: number;
+  sentences: EmbeddingSentenceMatch[];
+  similarity_matrix: number[][];
+  similarity_by_layer: number[][][];
+  pair_curves: EmbeddingPairCurve[];
+  pca: PcaProjection | null;
+  pca_message: string | null;
+  subword_note: string | null;
+}
+
 function formatApiError(status: number, body: unknown): string {
   if (body && typeof body === "object" && "detail" in body) {
     const detail = (body as { detail: unknown }).detail;
@@ -79,4 +121,40 @@ export async function fetchAllAttention(
   }
 
   return payload as AttentionAllResponse;
+}
+
+export async function fetchContextualEmbeddings(
+  sentences: string[],
+  targetWord: string,
+  layer: number,
+): Promise<EmbeddingsResponse> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}/api/embeddings`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sentences,
+        target_word: targetWord,
+        layer,
+      }),
+    });
+  } catch {
+    throw new Error(
+      `Unable to reach the backend at ${API_BASE_URL}. Make sure FastAPI is running (uvicorn backend.main:app --reload).`,
+    );
+  }
+
+  let payload: unknown = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    throw new Error(formatApiError(response.status, payload));
+  }
+
+  return payload as EmbeddingsResponse;
 }

@@ -7,6 +7,7 @@ import {
 } from "./api";
 import { CompareView } from "./components/CompareView";
 import { Controls } from "./components/Controls";
+import { EmbeddingsView } from "./components/EmbeddingsView";
 import { Heatmap } from "./components/Heatmap";
 import { Legend } from "./components/Legend";
 import { SentenceInput } from "./components/SentenceInput";
@@ -17,7 +18,7 @@ import {
 import "./App.css";
 
 const DEFAULT_SENTENCE = "The dog chased the cat because it was excited.";
-type ViewMode = "single" | "compare";
+type ViewMode = "single" | "compare" | "embeddings";
 
 export function App() {
   const [mode, setMode] = useState<ViewMode>("single");
@@ -140,6 +141,15 @@ export function App() {
             >
               Compare
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "embeddings"}
+              className={`mode-tab ${mode === "embeddings" ? "active" : ""}`}
+              onClick={() => setMode("embeddings")}
+            >
+              Embeddings
+            </button>
           </div>
           {mode === "single" && data && (
             <div
@@ -215,7 +225,7 @@ export function App() {
               )}
             </section>
           </>
-        ) : (
+        ) : mode === "compare" ? (
           <CompareView
             layer={layer}
             onLayerChange={setLayer}
@@ -226,6 +236,8 @@ export function App() {
             hideSpecialTokens={hideSpecialTokens}
             onHideSpecialTokensChange={setHideSpecialTokens}
           />
+        ) : (
+          <EmbeddingsView />
         )}
       </main>
     </div>
