@@ -227,3 +227,69 @@ def extract_and_verify_all_layers(
         "max_weight_diff": max_weight_diff,
         "max_output_diff": max_output_diff,
     }
+
+
+def compute_attention_tensors(
+    sentence: str,
+    tokenizer: Any,
+    model: Any,
+    source: str = "scratch",
+    layer: int | None = None,
+    max_tokens: int = 64,
+) -> dict[str, Any]:
+    """Compute attention weights using either from-scratch or Hugging Face attention.
+
+    Validates that the tokenized sentence does not exceed max_tokens (including
+    [CLS] and [SEP]). If layer is given, computes/returns (12, seq_len, seq_len)
+    for that layer; otherwise returns (12, 12, seq_len, seq_len) for all layers.
+    """
+    encoded = tokenizer(sentence, return_tensors="pt")
+    input_ids = encoded["input_ids"][0].tolist()
+    if len(input_ids) > max_tokens:
+        raise ValueError(
+            f"Sentence produces {len(input_ids)} WordPiece tokens, "
+            f"which exceeds the maximum of {max_tokens} tokens."
+        )
+
+    tokens = tokenizer.convert_ids_to_tokens(input_ids)
+    token_details = describe_tokens(tokens, input_ids)
+
+    if source == "huggingface":
+        with torch.no_grad():
+            outputs = model(**encoded, output_attentions=True)
+        if layer is not None:
+            weights = outputs.attentions[layer].squeeze(0)
+        else:
+            weights = torch.stack(outputs.attentions, dim=0).squeeze(1)
+    elif source == "scratch":
+        with torch.no_grad():
+            outputs = model(**encoded, output_hidden_states=True)
+        attn_mask_1d = encoded["attention_mask"][0]
+        scratch_mask = None if torch.all(attn_mask_1d == 1) else attn_mask_1d.bool().unsqueeze(0)
+
+        if layer is not None:
+            scratch = compute_layer_attention_from_scratch(
+                outputs.hidden_states[layer],
+                model.encoder.layer[layer].attention.self,
+                attention_mask=scratch_mask,
+            )
+            weights = scratch["head_weights"]
+        else:
+            layer_weights = [
+                compute_layer_attention_from_scratch(
+                    outputs.hidden_states[layer_idx],
+                    model.encoder.layer[layer_idx].attention.self,
+                    attention_mask=scratch_mask,
+                )["head_weights"]
+                for layer_idx in range(len(model.encoder.layer))
+            ]
+            weights = torch.stack(layer_weights, dim=0)
+    else:
+        raise ValueError(f"Unsupported attention source: {source!r}")
+
+    return {
+        "sentence": sentence,
+        "tokens": tokens,
+        "token_details": token_details,
+        "weights": weights,
+    }
